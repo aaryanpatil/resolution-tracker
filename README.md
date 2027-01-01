@@ -6,7 +6,7 @@ A habit tracker that fills your calendar with colour. Every habit gets its own p
 
 - Add, rename, drag to reorder and remove habits at any time. Removed habits stay on past days in a deeper shade.
 - Repeat a habit every day, on chosen weekdays, or on a date each month.
-- A colour key above the calendar names every habit on show.
+- A colour key above the calendar names every habit on show. Removed habits can be deleted for good from there.
 - Tick off today, or click any past day to fill it in.
 - See a week, a month or the whole year.
 - Light and dark mode, and a choice of fonts.

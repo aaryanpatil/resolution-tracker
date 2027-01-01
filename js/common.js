@@ -67,12 +67,13 @@
   }
 
   // Key to the colours: current habits, plus removed ones that show between two days.
-  function legend(from, to, colors, { removedOnly = false } = {}) {
+  function legend(from, to, colors, { removedOnly = false, onDelete } = {}) {
     const ticked = Store.doneBetween(from, to);
     const list = [...(removedOnly ? [] : Store.active()), ...Store.archived().filter((h) => ticked.has(h.id))];
     if (!list.length) return null;
     return el('ul', { class: 'legend', 'aria-label': 'Colour key' }, ...list.map((h) => el('li', { vars: { '--c': colors[h.id].bg } },
-      el('span', { class: 'swatch', 'aria-hidden': 'true' }), h.archived ? `${h.name} (removed)` : h.name)));
+      el('span', { class: 'swatch', 'aria-hidden': 'true' }), h.archived ? `${h.name} (removed)` : h.name,
+      h.archived && onDelete ? el('button', { type: 'button', class: 'quiet', 'aria-label': `Delete ${h.name} and its history`, title: 'Delete for good', onclick: () => onDelete(h) }, '×') : null)));
   }
 
   const weekdayName = (d, weekday = 'short') => new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday }); // 1 Jan 2023 was a Sunday

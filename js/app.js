@@ -131,6 +131,10 @@
     toast(`Removed ${name}. Past days still show it, in a deeper shade.`, 'Undo', () => Store.restoreHabit(id));
   }
 
+  function deleteForGood(h) {
+    if (confirm(`Delete ${h.name} and all its history? This cannot be undone.`)) Store.deleteHabit(h.id);
+  }
+
   // ---- repeat ----
   function editRepeat(name, current, onSave) {
     const now = new Date();
@@ -208,15 +212,15 @@
       $('cal-title').textContent = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
         .formatRange(Store.parseDay(days[0]), Store.parseDay(days[6]));
       $('next').disabled = days[6] >= Store.dayKey();
-      refill($('cal'), [UI.legend(days[0], days[6], colors), weekdayRow(), el('div', { class: 'grid' }, ...days.map((day) => dayCell(day, colors, list)))].filter(Boolean));
+      refill($('cal'), [UI.legend(days[0], days[6], colors, { onDelete: deleteForGood }), weekdayRow(), el('div', { class: 'grid' }, ...days.map((day) => dayCell(day, colors, list)))].filter(Boolean));
     } else if (view === 'month') {
       $('cal-title').textContent = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
       $('next').disabled = year * 12 + month >= now.getFullYear() * 12 + now.getMonth();
-      refill($('cal'), [UI.legend(Store.dayKey(new Date(year, month, 1)), Store.dayKey(new Date(year, month + 1, 0)), colors), weekdayRow(), monthGrid(year, month, colors, list)].filter(Boolean));
+      refill($('cal'), [UI.legend(Store.dayKey(new Date(year, month, 1)), Store.dayKey(new Date(year, month + 1, 0)), colors, { onDelete: deleteForGood }), weekdayRow(), monthGrid(year, month, colors, list)].filter(Boolean));
     } else {
       $('cal-title').textContent = String(year);
       $('next').disabled = year >= now.getFullYear();
-      refill($('cal'), [UI.legend(`${year}-01-01`, `${year}-12-31`, colors), el('div', { class: 'year' }, ...Array.from({ length: 12 }, (_, m) =>
+      refill($('cal'), [UI.legend(`${year}-01-01`, `${year}-12-31`, colors, { onDelete: deleteForGood }), el('div', { class: 'year' }, ...Array.from({ length: 12 }, (_, m) =>
         el('div', {}, el('h3', {}, new Date(year, m, 1).toLocaleDateString(undefined, { month: 'long' })),
           monthGrid(year, m, colors, list, true))))].filter(Boolean));
     }
@@ -333,13 +337,12 @@
   function removedSection() {
     const list = Store.archived();
     if (!list.length) return null;
+    const colors = Colors.map(UI.isDark());
     return el('section', {}, el('h3', {}, 'Removed habits'),
       el('p', {}, 'These still show on past days. Deleting one also deletes its history.'),
-      ...list.map((h) => el('div', { class: 'removed' }, el('span', {}, h.name),
+      el('ul', { class: 'removed-list' }, ...list.map((h) => el('li', { class: 'removed', vars: { '--c': colors[h.id].bg } }, el('span', {}, h.name),
         el('button', { type: 'button', class: 'quiet', 'aria-label': `Restore ${h.name}`, onclick: () => Store.restoreHabit(h.id) }, 'Restore'),
-        el('button', { type: 'button', class: 'quiet', 'aria-label': `Delete ${h.name} forever`, onclick: () => {
-          if (confirm(`Delete ${h.name} and all its history? This cannot be undone.`)) Store.deleteHabit(h.id);
-        } }, 'Delete'))));
+        el('button', { type: 'button', class: 'quiet', 'aria-label': `Delete ${h.name} forever`, onclick: () => deleteForGood(h) }, 'Delete')))));
   }
 
   function syncSection() {
