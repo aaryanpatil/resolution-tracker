@@ -4,9 +4,9 @@ A habit tracker that fills your calendar with colour. Every habit gets its own p
 
 ![A month of habits shown as coloured layers in each day](docs/screenshot.png)
 
-- Add, rename, reorder and remove habits at any time. Past days keep their colours.
+- Add, rename, drag to reorder and remove habits at any time. Past days keep their colours.
 - Tick off today, or click any past day to fill it in.
-- See a week, a month or the whole year. In the week view you can tick any habit on any day.
+- See a week, a month or the whole year.
 - Light and dark mode, and a choice of fonts.
 - Colours spread evenly around the spectrum for however many habits you have, or come from your own palette.
 - A small widget window for today's habits.
@@ -26,7 +26,7 @@ Your habits are never stored in the repository. Everyone who opens the page has 
 
 ## Widget
 
-On a computer, **Pop Out Widget** opens today's list in a small window. In Chrome and Edge it stays on top of other windows for as long as the tracker tab is open. You can also open `widget.html` directly and keep it as its own window.
+On a computer, the pop-out icon at the top opens today's list in a small window. In Chrome and Edge it stays on top of other windows for as long as the tracker tab is open. You can also open `widget.html` directly and keep it as its own window.
 
 On a phone, open the page and choose **Add to Home Screen** to use it like an app.
 

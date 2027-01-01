@@ -176,15 +176,11 @@
     s.habits[id] = { deleted: true, t: stamp(s.habits[id]?.t) };
     for (const key of Object.keys(s.log)) if (key.endsWith(`|${id}`)) delete s.log[key];
   });
-  function moveHabit(id, by) {
-    const ids = active().map((h) => h.id), i = ids.indexOf(id), j = i + by;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    update((s) => ids.forEach((x, order) => {
-      const h = s.habits[x];
-      if (h && !h.deleted && h.order !== order) Object.assign(h, { order, t: stamp(h.t) });
-    }));
-  }
+  // `ids` lists the active habits in their new order.
+  const reorder = (ids) => update((s) => ids.forEach((id, order) => {
+    const h = s.habits[id];
+    if (h && !h.deleted && h.order !== order) Object.assign(h, { order, t: stamp(h.t) });
+  }));
   const setPrefs = (patch) => update((s) => Object.assign(s.prefs, patch, { t: stamp(s.prefs.t) }));
   const savePalette = (id, name, colors) => update((s) => {
     const key = id || newId();
@@ -317,7 +313,7 @@
     get state() { return state; }, get status() { return status; },
     onChange: (fn) => listeners.add(fn),
     dayKey, parseDay, addDays, isDone, active, archived, allHabits, habitsOn, streak,
-    toggle, addHabit, editHabit, archiveHabit, restoreHabit, deleteHabit, moveHabit,
+    toggle, addHabit, editHabit, archiveHabit, restoreHabit, deleteHabit, reorder,
     setPrefs, savePalette, deletePalette, importText,
     exportText: () => JSON.stringify(load(), null, 2),
     sync, connect, disconnect,

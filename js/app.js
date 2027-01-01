@@ -7,7 +7,8 @@
   let view = 'month';
   let editing = false;
   let fresh = null;       // { day, id } ticked just now, so only that layer animates
-  let waiting = false;    // an outside change arrived while a name was being typed
+  let waiting = false;    // an outside change arrived while a name was being typed or a row dragged
+  let dragging = false;
 
   // ---- selected day ----
   function renderDay() {
@@ -21,7 +22,7 @@
       : selected === Store.addDays(today, -1) ? 'Yesterday' : dateText(selected, { weekday: 'long' });
     const date = dateText(selected, { month: 'long', day: 'numeric', year: 'numeric' });
     $('day-sub').textContent = !habits.length ? date
-      : done === habits.length ? `${date}. All ${done === 1 ? '' : `${done} `}done!` : `${date}. ${done} of ${habits.length} done`;
+      : done === habits.length ? `${date} | All ${done === 1 ? '' : `${done} `}done!` : `${date} | ${done} of ${habits.length} done`;
 
     $('edit').hidden = !Store.active().length && !editing;
     $('edit').textContent = editing ? 'Done' : 'Edit';
@@ -43,7 +44,19 @@
   }
 
   function editRow(h, i, count, colors) {
-    return el('div', { class: 'edit-row', vars: { '--c': colors[h.id].bg } },
+    const ids = Store.active().map((x) => x.id);
+    return el('div', { class: 'edit-row', 'data-id': h.id, vars: { '--c': colors[h.id].bg } },
+      el('button', {
+        type: 'button', class: 'grip', 'data-focus': `grip-${h.id}`, title: 'Drag to reorder',
+        'aria-label': `Reorder ${h.name}, ${i + 1} of ${count}. Drag, or press the up and down arrow keys.`,
+        onpointerdown: startDrag,
+        onkeydown: (e) => {
+          const to = i + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] || 0);
+          if (to === i || dragging) return;
+          e.preventDefault();
+          if (to >= 0 && to < count) Store.reorder(moved(ids, i, to));
+        },
+      }),
       el('span', { class: 'swatch', 'aria-hidden': 'true' }),
       el('input', {
         type: 'text', class: 'rename', maxlength: 60, value: h.name, 'aria-label': `Rename ${h.name}`, 'data-focus': `name-${h.id}`,
@@ -54,9 +67,44 @@
         },
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
       }),
-      el('button', { type: 'button', class: 'quiet arrow', disabled: i === 0, 'aria-label': `Move ${h.name} up`, 'data-focus': `up-${h.id}`, onclick: () => Store.moveHabit(h.id, -1) }, '↑'),
-      el('button', { type: 'button', class: 'quiet arrow', disabled: i === count - 1, 'aria-label': `Move ${h.name} down`, 'data-focus': `down-${h.id}`, onclick: () => Store.moveHabit(h.id, 1) }, '↓'),
-      el('button', { type: 'button', class: 'quiet', 'aria-label': `Remove ${h.name}`, onclick: () => remove(h.id) }, 'Remove'));
+      el('button', { type: 'button', class: 'quiet arrow', 'aria-label': `Remove ${h.name}`, title: 'Remove', onclick: () => remove(h.id) }, '×'));
+  }
+
+  const moved = (ids, from, to) => { const out = [...ids]; out.splice(to, 0, ...out.splice(from, 1)); return out; };
+
+  // Drag with mouse, pen or finger. Rows only slide while dragging; the order is saved on release.
+  function startDrag(e) {
+    if (e.button !== 0 || dragging) return;
+    e.preventDefault(); // also keeps the browser from selecting text
+    const grip = e.currentTarget, row = grip.closest('.edit-row');
+    document.activeElement?.blur(); // saves a name that is still being typed
+    const rows = [...$('habits').querySelectorAll('.edit-row')], from = rows.indexOf(row);
+    const ids = rows.map((r) => r.dataset.id), tops = rows.map((r) => r.offsetTop), startY = e.pageY;
+    const pitch = tops.length > 1 ? tops[1] - tops[0] : 0;
+    let to = from;
+    dragging = true;
+    grip.setPointerCapture(e.pointerId);
+    row.classList.add('is-dragging');
+
+    const move = (ev) => {
+      if (ev.clientY < 50) scrollBy(0, -14); else if (ev.clientY > innerHeight - 50) scrollBy(0, 14);
+      const dy = Math.max(tops[0] - tops[from], Math.min(tops.at(-1) - tops[from], ev.pageY - startY));
+      to = pitch ? Math.round((tops[from] + dy - tops[0]) / pitch) : from;
+      rows.forEach((r, i) => {
+        const shift = i === from ? dy : i > from && i <= to ? -pitch : i < from && i >= to ? pitch : 0;
+        r.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    };
+    const end = (ev) => {
+      grip.removeEventListener('pointermove', move);
+      for (const type of ['pointerup', 'pointercancel']) grip.removeEventListener(type, end);
+      dragging = false;
+      if (ev.type === 'pointerup' && to !== from) Store.reorder(moved(ids, from, to));
+      else renderDay();
+      waiting = false;
+    };
+    grip.addEventListener('pointermove', move);
+    for (const type of ['pointerup', 'pointercancel']) grip.addEventListener(type, end);
   }
 
   function toggleOn(day, id) {
@@ -104,19 +152,6 @@
       ...Array.from({ length: count }, (_, i) => dayCell(Store.dayKey(new Date(year, month, i + 1)), colors, list, small)));
   }
 
-  // One row per habit, so any day of the week can be ticked in place.
-  function weekHabit(h, days, colors) {
-    const today = Store.dayKey();
-    return el('div', { class: 'week-habit', role: 'group', 'aria-label': h.name, vars: { '--c': colors[h.id].bg, '--ink-on': colors[h.id].ink } },
-      el('div', { class: 'week-habit-head' }, el('span', { class: 'habit-name' }, h.name),
-        el('span', { class: 'habit-note' }, `${days.filter((day) => Store.isDone(day, h.id)).length} of 7`)),
-      el('div', { class: 'grid' }, ...days.map((day) => el('button', {
-        type: 'button', class: `mark${isFreshOn(day) === h.id ? ' fresh' : ''}`, disabled: day > today,
-        'data-focus': `mark-${day}-${h.id}`, 'aria-pressed': String(Store.isDone(day, h.id)),
-        'aria-label': `${h.name}, ${dateText(day, { weekday: 'long' })}`, onclick: () => toggleOn(day, h.id),
-      }))));
-  }
-
   function renderCalendar() {
     const colors = Colors.map(UI.isDark()), list = Store.allHabits();
     const year = cursor.getFullYear(), month = cursor.getMonth(), now = new Date();
@@ -128,9 +163,7 @@
       $('cal-title').textContent = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
         .formatRange(Store.parseDay(days[0]), Store.parseDay(days[6]));
       $('next').disabled = days[6] >= Store.dayKey();
-      const shown = list.filter((h) => !h.archived || days.some((day) => Store.isDone(day, h.id)));
-      refill($('cal'), [weekdayRow(), el('div', { class: 'grid' }, ...days.map((day) => dayCell(day, colors, list))),
-        ...shown.map((h) => weekHabit(h, days, colors))]);
+      refill($('cal'), [weekdayRow(), el('div', { class: 'grid' }, ...days.map((day) => dayCell(day, colors, list)))]);
     } else if (view === 'month') {
       $('cal-title').textContent = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
       $('next').disabled = year * 12 + month >= now.getFullYear() * 12 + now.getMonth();
@@ -362,12 +395,12 @@
     }
     if (reason === 'rename') { renderCalendar(); return; }
     renderCalendar();
-    if (reason === 'remote' && document.activeElement?.classList.contains('rename')) waiting = true;
+    if (dragging || (reason === 'remote' && document.activeElement?.classList.contains('rename'))) waiting = true;
     else renderDay();
     if (!typingInSettings()) renderSettings();
   });
   $('habits').addEventListener('focusout', () => {
-    if (waiting) { waiting = false; setTimeout(renderDay, 250); }
+    if (waiting && !dragging) { waiting = false; setTimeout(() => { if (!dragging) renderDay(); }, 250); }
   });
   UI.onTheme(() => { render(); renderSettings(); });
   UI.onNewDay((now, before) => {

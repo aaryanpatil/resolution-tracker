@@ -15,8 +15,11 @@
   // Fonts live in fonts/ and are declared in styles.css. To add one, add it in both places.
   const FONT_KEY = 'resolution-tracker:font';
   const FONTS = [
-    ['instrument-sans', 'Instrument Sans'], ['figtree', 'Figtree'], ['nunito', 'Nunito'],
-    ['atkinson', 'Atkinson Hyperlegible'], ['newsreader', 'Newsreader'], ['system', 'Device font'],
+    ['instrument-sans', 'Instrument Sans'], ['hanken-grotesk', 'Hanken Grotesk'],
+    ['figtree', 'Figtree'], ['nunito', 'Nunito'],
+    ['lexend', 'Lexend'], ['atkinson', 'Atkinson Hyperlegible'],
+    ['bricolage', 'Bricolage Grotesque'], ['fraunces', 'Fraunces'],
+    ['newsreader', 'Newsreader'], ['system', 'Device font'],
   ];
   const font = () => {
     const saved = localStorage.getItem(FONT_KEY);
