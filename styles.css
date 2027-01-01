@@ -87,6 +87,8 @@ input[type=text], input[type=password], textarea {
 .top-actions { flex: none; display: flex; align-items: center; margin-right: -10px; }
 .icon { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
 .icon svg { width: 22px; height: 22px; }
+a.icon { border-radius: 10px; }
+.solid-mark { fill: currentColor; stroke: none; }
 .brand { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .top h1 { font-size: 1.75rem; line-height: 1.15; letter-spacing: -.02em; }
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -247,8 +249,10 @@ input[type=range], input[type=radio] { accent-color: var(--solid); }
   .top { padding: 0 8px; margin-bottom: 12px; }
   .day, .calendar { padding: 18px 14px; border-radius: 20px; }
   .cell { border-width: 4px; gap: 4px; border-radius: 16px; }
-  .top h1 { font-size: 1.2rem; }
-  .brand { gap: 12px; }
+  .top { gap: 8px; }
+  .top h1 { font-size: 1.1rem; }
+  .brand { gap: 10px; }
+  .top .icon, .top .sync { width: 36px; }
   .year { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); }
 }
 @media (max-width: 600px) {
