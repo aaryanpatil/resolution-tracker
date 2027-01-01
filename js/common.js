@@ -1,0 +1,83 @@
+// Pieces shared by the main page and the widget.
+(function () {
+  const THEME_KEY = 'resolution-tracker:theme';
+  const media = matchMedia('(prefers-color-scheme: dark)');
+
+  const storedTheme = () => localStorage.getItem(THEME_KEY);
+  const isDark = () => (storedTheme() ? storedTheme() === 'dark' : media.matches);
+  function applyTheme() {
+    document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.content = isDark() ? '#1d1a26' : '#f4f2fa';
+  }
+  applyTheme();
+
+  // el('button', { class: 'x', onclick }, 'text', child). Text is never parsed as HTML.
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else if (k === 'vars') for (const [name, val] of Object.entries(v)) node.style.setProperty(name, val);
+      else if (k === 'value') node.value = v;
+      else node.setAttribute(k, v === true ? '' : v);
+    }
+    node.append(...children.filter((c) => c !== null && c !== undefined));
+    return node;
+  }
+
+  const dateText = (day, options) => Store.parseDay(day).toLocaleDateString(undefined, options);
+
+  // A day as a small jar: one layer per completed habit, full when all are done.
+  function jar(day, colors, list, fresh) {
+    const due = Store.habitsOn(day, list);
+    const done = due.filter((h) => Store.isDone(day, h.id));
+    const node = el('span', { class: 'jar', 'aria-hidden': 'true' });
+    for (const h of done) {
+      node.append(el('span', {
+        class: `layer${fresh === h.id ? ' fresh' : ''}`,
+        vars: { '--c': colors[h.id].bg, '--h': `${100 / due.length}%` },
+      }));
+    }
+    return { node, done, due, full: due.length > 0 && done.length === due.length };
+  }
+
+  function habitButton(h, day, colors, { fresh, onToggle, note }) {
+    const done = Store.isDone(day, h.id);
+    return el('button', {
+      type: 'button', class: `habit${fresh === h.id ? ' fresh' : ''}`, 'aria-pressed': String(done),
+      'data-focus': `habit-${h.id}`, vars: { '--c': colors[h.id].bg, '--ink-on': colors[h.id].ink },
+      onclick: () => onToggle(h.id),
+    },
+    el('span', { class: 'tick', 'aria-hidden': 'true' }),
+    el('span', { class: 'habit-name' }, h.name),
+    note ? el('span', { class: 'habit-note' }, note) : null);
+  }
+
+  // Rebuild a container and keep keyboard focus on the same control.
+  function refill(node, children) {
+    const key = node.contains(document.activeElement) && document.activeElement.dataset.focus;
+    node.replaceChildren(...children);
+    if (key) node.querySelector(`[data-focus="${key}"]`)?.focus({ preventScroll: true });
+  }
+
+  // Calls back when the calendar day changes while the page is open.
+  function onNewDay(fn) {
+    let today = Store.dayKey();
+    const check = () => {
+      const now = Store.dayKey();
+      if (now !== today) { const before = today; today = now; fn(now, before); }
+    };
+    setInterval(check, 30000);
+    document.addEventListener('visibilitychange', check);
+  }
+
+  function onTheme(fn) {
+    const run = () => { applyTheme(); fn(); };
+    media.addEventListener('change', run);
+    addEventListener('storage', (e) => { if (e.key === THEME_KEY) run(); });
+  }
+  const toggleTheme = () => { localStorage.setItem(THEME_KEY, isDark() ? 'light' : 'dark'); applyTheme(); };
+
+  window.UI = { el, isDark, toggleTheme, onTheme, dateText, jar, habitButton, refill, onNewDay };
+})();

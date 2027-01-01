@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://gist.githubusercontent.com; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <meta name="theme-color" content="#f4f2fa">
+  <title>Today · Resolution Tracker</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="js/store.js"></script>
+  <script src="js/colors.js"></script>
+  <script src="js/common.js"></script>
+</head>
+<body class="widget">
+  <div class="section-head">
+    <h1 id="title"></h1>
+    <p id="count"></p>
+  </div>
+  <div id="week" class="week"></div>
+  <div id="habits" class="habits"></div>
+  <p class="widget-foot"><a href="index.html" target="_blank" rel="noopener">Open full tracker</a></p>
+  <script src="js/widget.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "Resolution Tracker",
+  "short_name": "Resolutions",
+  "description": "A habit tracker that fills your calendar with colour.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f2fa",
+  "theme_color": "#f4f2fa",
+  "icons": [
+    { "src": "icons/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "icons/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "icons/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ],
+  "shortcuts": [{ "name": "Today's habits", "url": "widget.html" }]
+}

@@ -1,0 +1,344 @@
+(function () {
+  const { el, dateText, jar, habitButton, refill } = UI;
+  const $ = (id) => document.getElementById(id);
+
+  let selected = Store.dayKey();
+  let cursor = Store.parseDay(selected); // any date inside the month or year on show
+  let view = 'month';
+  let editing = false;
+  let fresh = null;       // habit ticked just now, so only that layer animates
+  let waiting = false;    // an outside change arrived while a name was being typed
+
+  // ---- selected day ----
+  function renderDay() {
+    const today = Store.dayKey(), colors = Colors.map(UI.isDark());
+    const habits = editing ? Store.active()
+      : selected === today ? Store.active()
+        : Store.allHabits().filter((h) => !h.archived || Store.isDone(selected, h.id));
+    const done = habits.filter((h) => Store.isDone(selected, h.id)).length;
+
+    $('day-title').textContent = selected === today ? 'Today'
+      : selected === Store.addDays(today, -1) ? 'Yesterday' : dateText(selected, { weekday: 'long' });
+    const date = dateText(selected, { month: 'long', day: 'numeric', year: 'numeric' });
+    $('day-sub').textContent = !habits.length ? date
+      : done === habits.length ? `${date}. All ${done === 1 ? '' : `${done} `}done!` : `${date}. ${done} of ${habits.length} done`;
+
+    $('edit').hidden = !Store.active().length && !editing;
+    $('edit').textContent = editing ? 'Done' : 'Edit';
+    $('edit').setAttribute('aria-pressed', String(editing));
+
+    if (!habits.length) {
+      refill($('habits'), [el('p', { class: 'empty' },
+        'What do you want to do every day? Add it below and it gets its own colour on the calendar.')]);
+    } else if (editing) {
+      refill($('habits'), habits.map((h, i) => editRow(h, i, habits.length, colors)));
+    } else {
+      refill($('habits'), habits.map((h) => {
+        const streak = Store.streak(h.id);
+        return habitButton(h, selected, colors, {
+          fresh, onToggle: toggle, note: streak > 1 ? `${streak}-day streak` : null,
+        });
+      }));
+    }
+  }
+
+  function editRow(h, i, count, colors) {
+    return el('div', { class: 'edit-row', vars: { '--c': colors[h.id].bg } },
+      el('span', { class: 'swatch', 'aria-hidden': 'true' }),
+      el('input', {
+        type: 'text', class: 'rename', maxlength: 60, value: h.name, 'aria-label': `Rename ${h.name}`, 'data-focus': `name-${h.id}`,
+        // 'rename' skips rebuilding this list, so a click on the next control still lands.
+        onchange: (e) => {
+          const name = e.target.value.trim();
+          if (name) Store.editHabit(h.id, { name }, 'rename'); else e.target.value = h.name;
+        },
+        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+      }),
+      el('button', { type: 'button', class: 'quiet arrow', disabled: i === 0, 'aria-label': `Move ${h.name} up`, 'data-focus': `up-${h.id}`, onclick: () => Store.moveHabit(h.id, -1) }, '↑'),
+      el('button', { type: 'button', class: 'quiet arrow', disabled: i === count - 1, 'aria-label': `Move ${h.name} down`, 'data-focus': `down-${h.id}`, onclick: () => Store.moveHabit(h.id, 1) }, '↓'),
+      el('button', { type: 'button', class: 'quiet', 'aria-label': `Remove ${h.name}`, onclick: () => remove(h.id) }, 'Remove'));
+  }
+
+  function toggle(id) {
+    fresh = Store.isDone(selected, id) ? null : id;
+    Store.toggle(selected, id);
+    fresh = null;
+  }
+
+  function remove(id) {
+    const { name } = Store.state.habits[id];
+    Store.archiveHabit(id);
+    if (!Store.active().length) { editing = false; render(); }
+    $('add-name').focus({ preventScroll: true });
+    toast(`Removed ${name}. Past days keep its colour.`, 'Undo', () => Store.restoreHabit(id));
+  }
+
+  // ---- calendar ----
+  const firstDay = (() => {
+    try {
+      const locale = new Intl.Locale(navigator.language);
+      return ((locale.getWeekInfo?.() || locale.weekInfo).firstDay) % 7;
+    } catch { return 0; }
+  })();
+
+  function monthGrid(year, month, colors, list, small) {
+    const today = Store.dayKey();
+    const lead = (new Date(year, month, 1).getDay() - firstDay + 7) % 7;
+    const count = new Date(year, month + 1, 0).getDate();
+    const cells = Array.from({ length: lead }, () => el('span'));
+    for (let d = 1; d <= count; d++) {
+      const day = Store.dayKey(new Date(year, month, d));
+      const j = jar(day, colors, list, day === selected ? fresh : null);
+      const future = day > today;
+      const names = j.done.map((h) => h.name).join(', ');
+      cells.push(el('button', {
+        type: 'button', 'data-focus': `day-${day}`, disabled: future,
+        class: `cell${day === today ? ' is-today' : ''}${j.full ? ' is-full' : ''}`,
+        'aria-pressed': String(day === selected), 'aria-current': day === today ? 'date' : null,
+        'aria-label': `${dateText(day, { weekday: 'long', month: 'long', day: 'numeric' })}${future ? '' : `. ${names ? `Done: ${names}` : 'Nothing done'}`}`,
+        title: names || null,
+        onclick: () => {
+          selected = day;
+          if (small) { view = 'month'; cursor = Store.parseDay(day); }
+          render();
+        },
+      }, small ? null : el('span', { class: 'num', 'aria-hidden': 'true' }, String(d)), j.node));
+    }
+    return el('div', { class: small ? 'grid small' : 'grid' }, ...cells);
+  }
+
+  function renderCalendar() {
+    const colors = Colors.map(UI.isDark()), list = Store.allHabits();
+    const year = cursor.getFullYear(), month = cursor.getMonth(), now = new Date();
+    $('view-month').setAttribute('aria-pressed', String(view === 'month'));
+    $('view-year').setAttribute('aria-pressed', String(view === 'year'));
+    if (view === 'month') {
+      $('cal-title').textContent = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+      $('next').disabled = year * 12 + month >= now.getFullYear() * 12 + now.getMonth();
+      const heads = Array.from({ length: 7 }, (_, i) => el('span', {},
+        new Date(2023, 0, 1 + firstDay + i).toLocaleDateString(undefined, { weekday: 'short' }))); // 1 Jan 2023 was a Sunday
+      refill($('cal'), [el('div', { class: 'weekdays', 'aria-hidden': 'true' }, ...heads), monthGrid(year, month, colors, list)]);
+    } else {
+      $('cal-title').textContent = String(year);
+      $('next').disabled = year >= now.getFullYear();
+      refill($('cal'), [el('div', { class: 'year' }, ...Array.from({ length: 12 }, (_, m) =>
+        el('div', {}, el('h3', {}, new Date(year, m, 1).toLocaleDateString(undefined, { month: 'long' })),
+          monthGrid(year, m, colors, list, true))))]);
+    }
+  }
+
+  function step(by) {
+    cursor = view === 'month'
+      ? new Date(cursor.getFullYear(), cursor.getMonth() + by, 1)
+      : new Date(cursor.getFullYear() + by, cursor.getMonth(), 1);
+    renderCalendar();
+  }
+
+  // ---- header ----
+  function renderTop() {
+    $('theme').textContent = UI.isDark() ? 'Light mode' : 'Dark mode';
+    $('sync-status').textContent = { off: 'Saved on this device', idle: 'Sync on', busy: 'Syncing…', ok: 'Synced', error: 'Sync problem' }[Store.status.kind];
+    $('sync-status').classList.toggle('is-error', Store.status.kind === 'error');
+  }
+
+  function render() { renderTop(); renderDay(); renderCalendar(); }
+
+  // ---- toast ----
+  let toastTimer;
+  function toast(text, action, onAction) {
+    const box = $('toast');
+    const hide = () => { box.hidden = true; };
+    // Show it inside the dialog while that is open, otherwise the dialog covers it.
+    ($('settings').open ? $('settings') : document.body).append(box);
+    box.replaceChildren(el('span', {}, text), ...(action
+      ? [el('button', { type: 'button', class: 'quiet', onclick: () => { hide(); onAction(); } }, action)] : []));
+    box.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hide, 7000);
+  }
+
+  // ---- settings ----
+  let draft = null; // palette being edited: { id, name, text }
+
+  function swatches(paletteId) {
+    const n = Math.max(Store.active().length, 6);
+    return el('span', { class: 'swatches', 'aria-hidden': 'true' }, ...Array.from({ length: n }, (_, i) =>
+      el('span', { vars: { '--c': Colors.forSlot(i, n, Store.state, UI.isDark(), paletteId).bg } })));
+  }
+
+  function paletteOption(id, name) {
+    const current = Store.state.palettes[Store.state.prefs.palette]?.colors ? Store.state.prefs.palette : 'spectrum';
+    return el('div', { class: 'palette' },
+      el('label', {},
+        el('input', { type: 'radio', name: 'palette', checked: current === id, 'data-focus': `palette-${id}`, onchange: () => Store.setPrefs({ palette: id }) }),
+        el('span', { class: 'palette-name' }, name), swatches(id)),
+      id === 'spectrum' ? null : el('button', { type: 'button', class: 'quiet', 'aria-label': `Edit ${name}`, onclick: () => {
+        draft = { id, name, text: Store.state.palettes[id].colors.join(' ') }; renderSettings(); $('palette-name').focus();
+      } }, 'Edit'),
+      id === 'spectrum' ? null : el('button', { type: 'button', class: 'quiet', 'aria-label': `Delete ${name}`, onclick: () => {
+        const { colors } = Store.state.palettes[id];
+        Store.deletePalette(id);
+        toast(`Deleted ${name}.`, 'Undo', () => Store.savePalette(id, name, colors));
+      } }, 'Delete'));
+  }
+
+  function paletteForm() {
+    const preview = el('span', { class: 'swatches' });
+    const error = el('p', { class: 'error', role: 'alert' });
+    const show = () => preview.replaceChildren(...Colors.parse(draft.text).map((c) => el('span', { vars: { '--c': c } })));
+    show();
+    return el('form', { class: 'stack', onsubmit: (e) => {
+      e.preventDefault();
+      const colors = Colors.parse(draft.text);
+      if (!colors.length) { error.textContent = 'No colours found. Use hex codes such as #f4b6c2.'; return; }
+      const { id, name } = draft;
+      draft = null;
+      Store.savePalette(id, name.trim() || 'My palette', colors);
+    } },
+    el('label', { for: 'palette-name' }, 'Palette name'),
+    el('input', { id: 'palette-name', type: 'text', maxlength: 40, value: draft.name, placeholder: 'My palette', oninput: (e) => { draft.name = e.target.value; } }),
+    el('label', { for: 'palette-colors' }, 'Colours, as hex codes or a coolors.co link'),
+    el('textarea', { id: 'palette-colors', rows: 3, spellcheck: 'false', value: draft.text, placeholder: '#f4b6c2 #b8e0d2 #cdb4db', oninput: (e) => { draft.text = e.target.value; error.textContent = ''; show(); } }),
+    preview, error,
+    el('div', { class: 'row' },
+      el('button', { type: 'submit', class: 'solid' }, 'Save palette'),
+      el('button', { type: 'button', class: 'quiet', onclick: () => { draft = null; renderSettings(); } }, 'Cancel')));
+  }
+
+  function colourSection() {
+    const { state } = Store;
+    const custom = Object.entries(state.palettes).filter(([, p]) => !p.deleted);
+    return el('section', {}, el('h3', {}, 'Colours'),
+      paletteOption('spectrum', 'Spectrum'),
+      el('label', { class: 'hue' }, 'Starting colour',
+        el('input', { type: 'range', min: 0, max: 359, value: String(Math.round(state.prefs.hue)), 'data-focus': 'hue', onchange: (e) => Store.setPrefs({ hue: Number(e.target.value) }) })),
+      ...custom.map(([id, p]) => paletteOption(id, p.name)),
+      draft ? paletteForm() : el('button', { type: 'button', class: 'outline', onclick: () => {
+        draft = { id: null, name: '', text: '' }; renderSettings(); $('palette-name').focus();
+      } }, 'Add a palette'));
+  }
+
+  function removedSection() {
+    const list = Store.archived();
+    if (!list.length) return null;
+    return el('section', {}, el('h3', {}, 'Removed habits'),
+      el('p', {}, 'These still show on past days. Deleting one also deletes its history.'),
+      ...list.map((h) => el('div', { class: 'removed' }, el('span', {}, h.name),
+        el('button', { type: 'button', class: 'quiet', 'aria-label': `Restore ${h.name}`, onclick: () => Store.restoreHabit(h.id) }, 'Restore'),
+        el('button', { type: 'button', class: 'quiet', 'aria-label': `Delete ${h.name} forever`, onclick: () => {
+          if (confirm(`Delete ${h.name} and all its history? This cannot be undone.`)) Store.deleteHabit(h.id);
+        } }, 'Delete'))));
+  }
+
+  function syncSection() {
+    const { kind, message } = Store.status;
+    if (kind !== 'off') {
+      return el('section', {}, el('h3', {}, 'Sync'),
+        el('p', { class: kind === 'error' ? 'error' : null }, kind === 'error' ? message : kind === 'busy' ? 'Syncing…' : 'Syncing through a gist on your GitHub account.'),
+        el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'outline', 'data-focus': 'sync-now', onclick: () => Store.sync() }, 'Sync now'),
+          el('button', { type: 'button', class: 'quiet', onclick: () => Store.disconnect() }, 'Disconnect this device')));
+    }
+    return el('section', {}, el('h3', {}, 'Sync'),
+      el('p', {}, 'Your habits are saved in this browser only. To see them on your other devices, connect a GitHub token on each one.'),
+      el('p', {}, el('a', { href: 'https://github.com/settings/tokens/new?scopes=gist&description=Resolution%20Tracker', target: '_blank', rel: 'noopener' }, 'Create a token'),
+        ' with only the “gist” permission, then paste it here. It stays in this browser. Your data goes into a secret gist, which is unlisted, but anyone who has its link can read it.'),
+      el('form', { class: 'row', onsubmit: (e) => {
+        e.preventDefault();
+        const token = $('token').value.trim();
+        if (token) Store.connect(token);
+      } },
+      el('input', { id: 'token', type: 'password', autocomplete: 'off', placeholder: 'GitHub token', 'aria-label': 'GitHub token' }),
+      el('button', { type: 'submit', class: 'solid' }, 'Connect')));
+  }
+
+  function backupSection() {
+    const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async (e) => {
+      try { Store.importText(await e.target.files[0].text()); toast('Backup added to your habits.'); }
+      catch (err) { toast(err instanceof SyntaxError ? 'That file is not a Resolution Tracker backup.' : err.message); }
+    } });
+    return el('section', {}, el('h3', {}, 'Backup'),
+      el('div', { class: 'row' }, file,
+        el('button', { type: 'button', class: 'outline', onclick: () => {
+          const url = URL.createObjectURL(new Blob([Store.exportText()], { type: 'application/json' }));
+          el('a', { href: url, download: `resolution-tracker-${Store.dayKey()}.json` }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } }, 'Download backup'),
+        el('button', { type: 'button', class: 'outline', onclick: () => file.click() }, 'Load backup')));
+  }
+
+  function renderSettings() {
+    if (!$('settings').open) return;
+    const typed = $('token')?.value;
+    refill($('settings-body'), [colourSection(), removedSection(), syncSection(), backupSection()].filter(Boolean));
+    if (typed && $('token')) $('token').value = typed;
+  }
+  const openSettings = () => { $('settings').showModal(); renderSettings(); };
+
+  // Rebuilding while someone types a palette would move their cursor.
+  const typingInSettings = () => draft && document.activeElement?.closest?.('#settings form');
+
+  // ---- pop-out widget ----
+  async function popOut() {
+    const size = { width: 320, height: Math.min(640, 210 + 54 * Math.max(1, Store.active().length)) };
+    if (window.documentPictureInPicture) { // Chrome and Edge: stays on top of other windows
+      try {
+        const win = await documentPictureInPicture.requestWindow(size);
+        const frame = win.document.createElement('iframe');
+        frame.src = new URL('widget.html', location.href).href;
+        frame.title = 'Habits for today';
+        Object.assign(frame.style, { position: 'fixed', inset: 0, width: '100%', height: '100%', border: 0 });
+        win.document.body.append(frame);
+        return;
+      } catch { /* use a normal window */ }
+    }
+    if (!window.open('widget.html', 'resolution-widget', `popup,width=${size.width},height=${size.height}`)) {
+      toast('Your browser blocked the widget window. Allow pop-ups for this page and try again.');
+    }
+  }
+
+  // ---- events ----
+  $('add').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('add-name').value.trim();
+    if (!name) return;
+    $('add-name').value = '';
+    Store.addHabit(name);
+    $('habits').lastElementChild?.scrollIntoView({ block: 'nearest' });
+  });
+  $('edit').addEventListener('click', () => { editing = !editing; renderDay(); });
+  $('theme').addEventListener('click', () => { UI.toggleTheme(); render(); });
+  $('popout').addEventListener('click', popOut);
+  $('prev').addEventListener('click', () => step(-1));
+  $('next').addEventListener('click', () => step(1));
+  $('today').addEventListener('click', () => { selected = Store.dayKey(); cursor = Store.parseDay(selected); render(); });
+  $('view-month').addEventListener('click', () => { view = 'month'; renderCalendar(); });
+  $('view-year').addEventListener('click', () => { view = 'year'; renderCalendar(); });
+  $('open-settings').addEventListener('click', openSettings);
+  $('sync-status').addEventListener('click', openSettings);
+  $('close-settings').addEventListener('click', () => $('settings').close());
+  $('settings').addEventListener('close', () => { draft = null; document.body.append($('toast')); });
+  $('settings').addEventListener('click', (e) => { if (e.target === $('settings')) $('settings').close(); });
+
+  Store.onChange((reason) => {
+    if (reason === 'save-failed') { toast('This browser could not save the change. Its storage may be full or blocked.'); return; }
+    if (reason === 'status') { renderTop(); if (!typingInSettings()) renderSettings(); return; }
+    if (reason === 'rename') { renderCalendar(); return; }
+    renderCalendar();
+    if (reason === 'remote' && document.activeElement?.classList.contains('rename')) waiting = true;
+    else renderDay();
+    if (!typingInSettings()) renderSettings();
+  });
+  $('habits').addEventListener('focusout', () => {
+    if (waiting) { waiting = false; setTimeout(renderDay, 250); }
+  });
+  UI.onTheme(() => { render(); renderSettings(); });
+  UI.onNewDay((now, before) => {
+    if (selected === before) { selected = now; cursor = Store.parseDay(now); }
+    render();
+  });
+
+  render();
+  Store.sync();
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
