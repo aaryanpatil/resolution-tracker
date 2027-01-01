@@ -6,7 +6,7 @@
   let cursor = Store.parseDay(selected); // any date inside the month or year on show
   let view = 'month';
   let editing = false;
-  let fresh = null;       // habit ticked just now, so only that layer animates
+  let fresh = null;       // { day, id } ticked just now, so only that layer animates
   let waiting = false;    // an outside change arrived while a name was being typed
 
   // ---- selected day ----
@@ -36,7 +36,7 @@
       refill($('habits'), habits.map((h) => {
         const streak = Store.streak(h.id);
         return habitButton(h, selected, colors, {
-          fresh, onToggle: toggle, note: streak > 1 ? `${streak}-day streak` : null,
+          fresh: fresh?.day === selected ? fresh.id : null, onToggle: (id) => toggleOn(selected, id), note: streak > 1 ? `${streak}-day streak` : null,
         });
       }));
     }
@@ -59,9 +59,9 @@
       el('button', { type: 'button', class: 'quiet', 'aria-label': `Remove ${h.name}`, onclick: () => remove(h.id) }, 'Remove'));
   }
 
-  function toggle(id) {
-    fresh = Store.isDone(selected, id) ? null : id;
-    Store.toggle(selected, id);
+  function toggleOn(day, id) {
+    fresh = Store.isDone(day, id) ? null : { day, id };
+    Store.toggle(day, id);
     fresh = null;
   }
 
@@ -74,50 +74,67 @@
   }
 
   // ---- calendar ----
-  const firstDay = (() => {
-    try {
-      const locale = new Intl.Locale(navigator.language);
-      return ((locale.getWeekInfo?.() || locale.weekInfo).firstDay) % 7;
-    } catch { return 0; }
-  })();
+  const WEEKDAYS = UI.weekOf(Store.dayKey()).map((day) => dateText(day, { weekday: 'short' })); // Sunday first
+  const weekdayRow = () => el('div', { class: 'weekdays', 'aria-hidden': 'true' }, ...WEEKDAYS.map((name) => el('span', {}, name)));
+  const isFreshOn = (day) => (fresh?.day === day ? fresh.id : null);
+
+  function dayCell(day, colors, list, small) {
+    const today = Store.dayKey(), future = day > today;
+    const j = jar(day, colors, list, isFreshOn(day));
+    const names = j.done.map((h) => h.name).join(', ');
+    return el('button', {
+      type: 'button', 'data-focus': `day-${day}`, disabled: future,
+      class: `cell${day === today ? ' is-today' : ''}${j.full ? ' is-full' : ''}`,
+      'aria-pressed': String(day === selected), 'aria-current': day === today ? 'date' : null,
+      'aria-label': `${dateText(day, { weekday: 'long', month: 'long', day: 'numeric' })}${future ? '' : `. ${names ? `Done: ${names}` : 'Nothing done'}`}`,
+      title: names || null,
+      onclick: () => {
+        selected = day;
+        if (small) { view = 'month'; cursor = Store.parseDay(day); }
+        render();
+      },
+    }, small ? null : el('span', { class: 'num', 'aria-hidden': 'true' }, String(Store.parseDay(day).getDate())), j.node);
+  }
 
   function monthGrid(year, month, colors, list, small) {
-    const today = Store.dayKey();
-    const lead = (new Date(year, month, 1).getDay() - firstDay + 7) % 7;
+    const lead = new Date(year, month, 1).getDay();
     const count = new Date(year, month + 1, 0).getDate();
-    const cells = Array.from({ length: lead }, () => el('span'));
-    for (let d = 1; d <= count; d++) {
-      const day = Store.dayKey(new Date(year, month, d));
-      const j = jar(day, colors, list, day === selected ? fresh : null);
-      const future = day > today;
-      const names = j.done.map((h) => h.name).join(', ');
-      cells.push(el('button', {
-        type: 'button', 'data-focus': `day-${day}`, disabled: future,
-        class: `cell${day === today ? ' is-today' : ''}${j.full ? ' is-full' : ''}`,
-        'aria-pressed': String(day === selected), 'aria-current': day === today ? 'date' : null,
-        'aria-label': `${dateText(day, { weekday: 'long', month: 'long', day: 'numeric' })}${future ? '' : `. ${names ? `Done: ${names}` : 'Nothing done'}`}`,
-        title: names || null,
-        onclick: () => {
-          selected = day;
-          if (small) { view = 'month'; cursor = Store.parseDay(day); }
-          render();
-        },
-      }, small ? null : el('span', { class: 'num', 'aria-hidden': 'true' }, String(d)), j.node));
-    }
-    return el('div', { class: small ? 'grid small' : 'grid' }, ...cells);
+    return el('div', { class: small ? 'grid small' : 'grid' },
+      ...Array.from({ length: lead }, () => el('span')),
+      ...Array.from({ length: count }, (_, i) => dayCell(Store.dayKey(new Date(year, month, i + 1)), colors, list, small)));
+  }
+
+  // One row per habit, so any day of the week can be ticked in place.
+  function weekHabit(h, days, colors) {
+    const today = Store.dayKey();
+    return el('div', { class: 'week-habit', role: 'group', 'aria-label': h.name, vars: { '--c': colors[h.id].bg, '--ink-on': colors[h.id].ink } },
+      el('div', { class: 'week-habit-head' }, el('span', { class: 'habit-name' }, h.name),
+        el('span', { class: 'habit-note' }, `${days.filter((day) => Store.isDone(day, h.id)).length} of 7`)),
+      el('div', { class: 'grid' }, ...days.map((day) => el('button', {
+        type: 'button', class: `mark${isFreshOn(day) === h.id ? ' fresh' : ''}`, disabled: day > today,
+        'data-focus': `mark-${day}-${h.id}`, 'aria-pressed': String(Store.isDone(day, h.id)),
+        'aria-label': `${h.name}, ${dateText(day, { weekday: 'long' })}`, onclick: () => toggleOn(day, h.id),
+      }))));
   }
 
   function renderCalendar() {
     const colors = Colors.map(UI.isDark()), list = Store.allHabits();
     const year = cursor.getFullYear(), month = cursor.getMonth(), now = new Date();
-    $('view-month').setAttribute('aria-pressed', String(view === 'month'));
-    $('view-year').setAttribute('aria-pressed', String(view === 'year'));
-    if (view === 'month') {
+    for (const v of ['week', 'month', 'year']) $(`view-${v}`).setAttribute('aria-pressed', String(view === v));
+    $('prev').setAttribute('aria-label', `Previous ${view}`);
+    $('next').setAttribute('aria-label', `Next ${view}`);
+    if (view === 'week') {
+      const days = UI.weekOf(Store.dayKey(cursor));
+      $('cal-title').textContent = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+        .formatRange(Store.parseDay(days[0]), Store.parseDay(days[6]));
+      $('next').disabled = days[6] >= Store.dayKey();
+      const shown = list.filter((h) => !h.archived || days.some((day) => Store.isDone(day, h.id)));
+      refill($('cal'), [weekdayRow(), el('div', { class: 'grid' }, ...days.map((day) => dayCell(day, colors, list))),
+        ...shown.map((h) => weekHabit(h, days, colors))]);
+    } else if (view === 'month') {
       $('cal-title').textContent = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
       $('next').disabled = year * 12 + month >= now.getFullYear() * 12 + now.getMonth();
-      const heads = Array.from({ length: 7 }, (_, i) => el('span', {},
-        new Date(2023, 0, 1 + firstDay + i).toLocaleDateString(undefined, { weekday: 'short' }))); // 1 Jan 2023 was a Sunday
-      refill($('cal'), [el('div', { class: 'weekdays', 'aria-hidden': 'true' }, ...heads), monthGrid(year, month, colors, list)]);
+      refill($('cal'), [weekdayRow(), monthGrid(year, month, colors, list)]);
     } else {
       $('cal-title').textContent = String(year);
       $('next').disabled = year >= now.getFullYear();
@@ -127,18 +144,29 @@
     }
   }
 
+  function setView(next) {
+    // Zooming in goes to the selected day when it is inside the period on show.
+    const day = Store.parseDay(selected);
+    if (day.getFullYear() === cursor.getFullYear() && (view === 'year' || day.getMonth() === cursor.getMonth())) cursor = day;
+    view = next;
+    renderCalendar();
+  }
+
   function step(by) {
-    cursor = view === 'month'
-      ? new Date(cursor.getFullYear(), cursor.getMonth() + by, 1)
-      : new Date(cursor.getFullYear() + by, cursor.getMonth(), 1);
+    const y = cursor.getFullYear(), m = cursor.getMonth();
+    cursor = view === 'week' ? Store.parseDay(Store.addDays(Store.dayKey(cursor), by * 7))
+      : view === 'month' ? new Date(y, m + by, 1) : new Date(y + by, m, 1);
     renderCalendar();
   }
 
   // ---- header ----
   function renderTop() {
-    $('theme').textContent = UI.isDark() ? 'Light mode' : 'Dark mode';
-    $('sync-status').textContent = { off: 'Saved on this device', idle: 'Sync on', busy: 'Syncing…', ok: 'Synced', error: 'Sync problem' }[Store.status.kind];
-    $('sync-status').classList.toggle('is-error', Store.status.kind === 'error');
+    $('theme').setAttribute('aria-checked', String(UI.isDark()));
+    const { kind } = Store.status;
+    const label = { off: 'Saved on this device only', idle: 'Sync on', busy: 'Syncing…', ok: 'Synced', error: 'Sync problem. See Settings.' }[kind];
+    $('sync-status').dataset.kind = kind;
+    $('sync-status').title = label;
+    $('sync-status').setAttribute('aria-label', label);
   }
 
   function render() { renderTop(); renderDay(); renderCalendar(); }
@@ -218,6 +246,12 @@
       } }, 'Add a palette'));
   }
 
+  function fontSection() {
+    return el('section', {}, el('h3', {}, 'Font'),
+      el('div', { class: 'fonts' }, ...UI.FONTS.map(([id, name]) => el('label', { 'data-font': id },
+        el('input', { type: 'radio', name: 'font', checked: UI.font() === id, onchange: () => UI.setFont(id) }), name))));
+  }
+
   function removedSection() {
     const list = Store.archived();
     if (!list.length) return null;
@@ -270,7 +304,7 @@
   function renderSettings() {
     if (!$('settings').open) return;
     const typed = $('token')?.value;
-    refill($('settings-body'), [colourSection(), removedSection(), syncSection(), backupSection()].filter(Boolean));
+    refill($('settings-body'), [colourSection(), fontSection(), removedSection(), syncSection(), backupSection()].filter(Boolean));
     if (typed && $('token')) $('token').value = typed;
   }
   const openSettings = () => { $('settings').showModal(); renderSettings(); };
@@ -312,17 +346,20 @@
   $('prev').addEventListener('click', () => step(-1));
   $('next').addEventListener('click', () => step(1));
   $('today').addEventListener('click', () => { selected = Store.dayKey(); cursor = Store.parseDay(selected); render(); });
-  $('view-month').addEventListener('click', () => { view = 'month'; renderCalendar(); });
-  $('view-year').addEventListener('click', () => { view = 'year'; renderCalendar(); });
+  for (const v of ['week', 'month', 'year']) $(`view-${v}`).addEventListener('click', () => setView(v));
   $('open-settings').addEventListener('click', openSettings);
-  $('sync-status').addEventListener('click', openSettings);
   $('close-settings').addEventListener('click', () => $('settings').close());
   $('settings').addEventListener('close', () => { draft = null; document.body.append($('toast')); });
   $('settings').addEventListener('click', (e) => { if (e.target === $('settings')) $('settings').close(); });
 
   Store.onChange((reason) => {
     if (reason === 'save-failed') { toast('This browser could not save the change. Its storage may be full or blocked.'); return; }
-    if (reason === 'status') { renderTop(); if (!typingInSettings()) renderSettings(); return; }
+    if (reason === 'status') {
+      renderTop();
+      if (Store.status.kind === 'error' && !$('settings').open) toast(`Sync problem. ${Store.status.message}`, 'Open settings', openSettings);
+      if (!typingInSettings()) renderSettings();
+      return;
+    }
     if (reason === 'rename') { renderCalendar(); return; }
     renderCalendar();
     if (reason === 'remote' && document.activeElement?.classList.contains('rename')) waiting = true;

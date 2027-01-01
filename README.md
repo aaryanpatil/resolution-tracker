@@ -6,8 +6,8 @@ A habit tracker that fills your calendar with colour. Every habit gets its own p
 
 - Add, rename, reorder and remove habits at any time. Past days keep their colours.
 - Tick off today, or click any past day to fill it in.
-- See a month or the whole year.
-- Light and dark mode.
+- See a week, a month or the whole year. In the week view you can tick any habit on any day.
+- Light and dark mode, and a choice of fonts.
 - Colours spread evenly around the spectrum for however many habits you have, or come from your own palette.
 - A small widget window for today's habits.
 - Works offline. Optional sync between devices through your own GitHub account.
@@ -26,7 +26,7 @@ Your habits are never stored in the repository. Everyone who opens the page has 
 
 ## Widget
 
-On a computer, **Pop out widget** opens today's list in a small window. In Chrome and Edge it stays on top of other windows for as long as the tracker tab is open. You can also open `widget.html` directly and keep it as its own window.
+On a computer, **Pop Out Widget** opens today's list in a small window. In Chrome and Edge it stays on top of other windows for as long as the tracker tab is open. You can also open `widget.html` directly and keep it as its own window.
 
 On a phone, open the page and choose **Add to Home Screen** to use it like an app.
 
@@ -56,4 +56,5 @@ Open **Settings > Add a palette** and paste hex codes or a [coolors.co](https://
 | `js/colors.js` | Spectrum and palettes |
 | `js/common.js` | Parts shared by the page and the widget |
 | `js/app.js`, `js/widget.js` | The two pages |
+| `fonts/` | The fonts, each with its SIL Open Font License |
 | `sw.js` | Offline copy |

@@ -4,7 +4,7 @@
 // perceived lightness equal, so every hue looks equally soft.
 // Custom palettes use your hex colours in order.
 (function () {
-  const DARK_INK = '#26212f', LIGHT_INK = '#ffffff';
+  const DARK_INK = '#222222', LIGHT_INK = '#ffffff';
 
   function spectrum(i, n, hue, dark) {
     const h = (hue + (360 * i) / n) % 360;

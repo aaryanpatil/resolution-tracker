@@ -10,10 +10,10 @@
     $('title').textContent = dateText(today, { weekday: 'long', month: 'short', day: 'numeric' });
     $('count').textContent = habits.length ? (done === habits.length ? 'All done' : `${done} of ${habits.length}`) : '';
     const all = Store.allHabits();
-    $('week').replaceChildren(...Array.from({ length: 7 }, (_, i) => {
-      const day = Store.addDays(today, i - 6), j = jar(day, colors, all, day === today ? fresh : null);
-      return el('div', { class: `week-day${day === today ? ' is-today' : ''}`, role: 'img',
-        'aria-label': `${dateText(day, { weekday: 'long' })}: ${j.done.length} of ${j.due.length} done` },
+    $('week').replaceChildren(...UI.weekOf(today).map((day) => {
+      const j = jar(day, colors, all, day === today ? fresh : null);
+      return el('div', { class: `week-day${day === today ? ' is-today' : ''}${day > today ? ' is-future' : ''}`, role: 'img',
+        'aria-label': `${dateText(day, { weekday: 'long' })}${day > today ? '' : `: ${j.done.length} of ${j.due.length} done`}` },
       j.node, el('span', { 'aria-hidden': 'true' }, dateText(day, { weekday: 'narrow' })));
     }));
     refill($('habits'), habits.length

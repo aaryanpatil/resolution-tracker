@@ -8,9 +8,24 @@
   function applyTheme() {
     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
     const meta = document.querySelector('meta[name=theme-color]');
-    if (meta) meta.content = isDark() ? '#1d1a26' : '#f4f2fa';
+    if (meta) meta.content = isDark() ? '#181818' : '#f5f5f5';
   }
   applyTheme();
+
+  // Fonts live in fonts/ and are declared in styles.css. To add one, add it in both places.
+  const FONT_KEY = 'resolution-tracker:font';
+  const FONTS = [
+    ['instrument-sans', 'Instrument Sans'], ['figtree', 'Figtree'], ['nunito', 'Nunito'],
+    ['atkinson', 'Atkinson Hyperlegible'], ['newsreader', 'Newsreader'], ['system', 'Device font'],
+  ];
+  const font = () => {
+    const saved = localStorage.getItem(FONT_KEY);
+    return FONTS.some(([id]) => id === saved) ? saved : FONTS[0][0];
+  };
+  const applyFont = () => { document.documentElement.dataset.font = font(); };
+  const setFont = (id) => { localStorage.setItem(FONT_KEY, id); applyFont(); };
+  addEventListener('storage', (e) => { if (e.key === FONT_KEY) applyFont(); });
+  applyFont();
 
   // el('button', { class: 'x', onclick }, 'text', child). Text is never parsed as HTML.
   function el(tag, props = {}, ...children) {
@@ -27,6 +42,12 @@
   }
 
   const dateText = (day, options) => Store.parseDay(day).toLocaleDateString(undefined, options);
+
+  // The seven days, Sunday to Saturday, of the week that contains `day`.
+  const weekOf = (day) => {
+    const sunday = Store.addDays(day, -Store.parseDay(day).getDay());
+    return Array.from({ length: 7 }, (_, i) => Store.addDays(sunday, i));
+  };
 
   // A day as a small jar: one layer per completed habit, full when all are done.
   function jar(day, colors, list, fresh) {
@@ -79,5 +100,5 @@
   }
   const toggleTheme = () => { localStorage.setItem(THEME_KEY, isDark() ? 'light' : 'dark'); applyTheme(); };
 
-  window.UI = { el, isDark, toggleTheme, onTheme, dateText, jar, habitButton, refill, onNewDay };
+  window.UI = { el, isDark, toggleTheme, onTheme, FONTS, font, setFont, dateText, weekOf, jar, habitButton, refill, onNewDay };
 })();
