@@ -36,7 +36,7 @@ On a phone, open the page and choose **Add to Home Screen** to use it like an ap
 2. Paste the token and choose **Connect**.
 3. Do the same on each device.
 
-Changes made on different devices are combined, and the newest change to each tick wins.
+Changes made on different devices are combined, and the newest change to each tick wins. A page that is open on screen checks for changes every 15 seconds.
 
 Things to know:
 

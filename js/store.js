@@ -204,7 +204,11 @@
   const config = () => { try { return JSON.parse(localStorage.getItem(SYNC_KEY)); } catch { return null; } };
   const setConfig = (c) => (c ? localStorage.setItem(SYNC_KEY, JSON.stringify(c)) : localStorage.removeItem(SYNC_KEY));
   let status = { kind: config()?.token ? 'idle' : 'off', message: '' };
-  const setStatus = (kind, message = '') => { status = { kind, message }; emit('status'); };
+  const setStatus = (kind, message = '') => {
+    if (status.kind === kind && status.message === message) return;
+    status = { kind, message };
+    emit('status');
+  };
 
   async function api(token, path, method = 'GET', body) {
     let res;
@@ -270,12 +274,15 @@
     if (stable(merged) !== stable(remote)) await api(token, `/gists/${gist}`, 'PATCH', filesBody(merged));
   }
 
-  let running = false, again = false, timer;
-  async function sync() {
+  const POLL = 15000, POLL_AFTER_ERROR = 120000;
+  let running = false, again = false, timer, lastTry = 0;
+  // `quiet` is for background checks: no "Syncing…" flicker in the header.
+  async function sync({ quiet = false } = {}) {
     if (!config()?.token) { if (status.kind !== 'off') setStatus('off'); return; }
     if (running) { again = true; return; }
     running = true;
-    setStatus('busy');
+    lastTry = Date.now();
+    if (!quiet) setStatus('busy');
     try {
       do { again = false; await syncOnce(); } while (again);
       setStatus(config()?.token ? 'ok' : 'off');
@@ -294,7 +301,13 @@
     if (e.key === KEY) { state = load(); emit('remote'); }
     if (e.key === SYNC_KEY) setStatus(config()?.token ? 'idle' : 'off');
   });
-  addEventListener('online', sync);
+  addEventListener('online', () => sync());
+  // Pick up changes from other devices while this page is on screen.
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || running) return;
+    if (status.kind === 'error' && Date.now() - lastTry < POLL_AFTER_ERROR) return;
+    sync({ quiet: true });
+  }, POLL);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') sync();
     else if (timer) { clearTimeout(timer); timer = 0; sync(); } // do not leave a change waiting
