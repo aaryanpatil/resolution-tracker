@@ -9,37 +9,45 @@
   let fresh = null;       // { day, id } ticked just now, so only that layer animates
   let waiting = false;    // an outside change arrived while a name was being typed or a row dragged
   let dragging = false;
+  let restingOpen = false; // the "Not due today" list
+  let newRepeat = null;    // repeat rule for the habit being added
 
   // ---- selected day ----
   function renderDay() {
     const today = Store.dayKey(), colors = Colors.map(UI.isDark());
-    const habits = editing ? Store.active()
-      : selected === today ? Store.active()
-        : Store.allHabits().filter((h) => !h.archived || Store.isDone(selected, h.id));
+    const listed = editing || selected === today ? Store.active()
+      : Store.allHabits().filter((h) => !h.archived || Store.isDone(selected, h.id));
+    const habits = listed.filter((h) => Store.isDone(selected, h.id) || Store.isDue(h, selected));
+    const resting = listed.filter((h) => !habits.includes(h));
     const done = habits.filter((h) => Store.isDone(selected, h.id)).length;
 
     $('day-title').textContent = selected === today ? 'Today'
       : selected === Store.addDays(today, -1) ? 'Yesterday' : dateText(selected, { weekday: 'long' });
     const date = dateText(selected, { month: 'long', day: 'numeric', year: 'numeric' });
-    $('day-sub').textContent = !habits.length ? date
-      : done === habits.length ? `${date} | All ${done === 1 ? '' : `${done} `}done!` : `${date} | ${done} of ${habits.length} done`;
+    $('day-sub').textContent = !listed.length ? date
+      : !habits.length ? `${date} | Nothing due`
+        : done === habits.length ? `${date} | All ${done === 1 ? '' : `${done} `}done!` : `${date} | ${done} of ${habits.length} done`;
 
     $('edit').hidden = !Store.active().length && !editing;
     $('edit').textContent = editing ? 'Done' : 'Edit';
     $('edit').setAttribute('aria-pressed', String(editing));
 
-    if (!habits.length) {
+    if (!listed.length) {
       refill($('habits'), [el('p', { class: 'empty' },
         'What do you want to do every day? Add it below and it gets its own colour on the calendar.')]);
     } else if (editing) {
-      refill($('habits'), habits.map((h, i) => editRow(h, i, habits.length, colors)));
+      refill($('habits'), listed.map((h, i) => editRow(h, i, listed.length, colors)));
     } else {
-      refill($('habits'), habits.map((h) => {
-        const streak = Store.streak(h.id);
+      const button = (h) => {
+        const streak = Store.streak(h);
         return habitButton(h, selected, colors, {
-          fresh: fresh?.day === selected ? fresh.id : null, onToggle: (id) => toggleOn(selected, id), note: streak > 1 ? `${streak}-day streak` : null,
+          fresh: fresh?.day === selected ? fresh.id : null, onToggle: (id) => toggleOn(selected, id), note: streak < 2 ? null : h.repeat ? `${streak} in a row` : `${streak}-day streak`,
         });
-      }));
+      };
+      refill($('habits'), [...habits.map(button), resting.length ? el('details', {
+        class: 'resting', open: restingOpen, ontoggle: (e) => { restingOpen = e.target.open; },
+      }, el('summary', { 'data-focus': 'resting' }, `Not due ${selected === today ? 'today' : 'this day'} (${resting.length})`),
+      el('div', { class: 'habits' }, ...resting.map(button))) : null].filter(Boolean));
     }
   }
 
@@ -58,7 +66,7 @@
         },
       }),
       el('span', { class: 'swatch', 'aria-hidden': 'true' }),
-      el('input', {
+      el('div', { class: 'edit-main' }, el('input', {
         type: 'text', class: 'rename', maxlength: 60, value: h.name, 'aria-label': `Rename ${h.name}`, 'data-focus': `name-${h.id}`,
         // 'rename' skips rebuilding this list, so a click on the next control still lands.
         onchange: (e) => {
@@ -67,6 +75,8 @@
         },
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
       }),
+      el('button', { type: 'button', class: 'quiet repeat', 'data-focus': `repeat-${h.id}`, 'aria-label': `Change how often ${h.name} repeats: ${UI.repeatText(h.repeat)}`,
+        onclick: () => editRepeat(Store.state.habits[h.id].name, Store.state.habits[h.id].repeat, (r) => Store.setRepeat(h.id, r)) }, UI.repeatText(h.repeat))),
       el('button', { type: 'button', class: 'quiet arrow', 'aria-label': `Remove ${h.name}`, title: 'Remove', onclick: () => remove(h.id) }, '×'));
   }
 
@@ -118,8 +128,43 @@
     Store.archiveHabit(id);
     if (!Store.active().length) { editing = false; render(); }
     $('add-name').focus({ preventScroll: true });
-    toast(`Removed ${name}. Past days keep its colour.`, 'Undo', () => Store.restoreHabit(id));
+    toast(`Removed ${name}. Past days still show it, in a deeper shade.`, 'Undo', () => Store.restoreHabit(id));
   }
+
+  // ---- repeat ----
+  function editRepeat(name, current, onSave) {
+    const now = new Date();
+    const r = { type: 'day', days: [now.getDay()], day: now.getDate(), ...current };
+    function options() {
+      if (r.type === 'week') {
+        return [el('div', { class: 'weekday-picks', role: 'group', 'aria-label': 'Days' }, ...Array.from({ length: 7 }, (_, d) => el('button', {
+          type: 'button', 'aria-pressed': String(r.days.includes(d)), 'aria-label': UI.weekdayName(d, 'long'), 'data-focus': `pick-${d}`,
+          onclick: () => {
+            const days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d];
+            if (days.length) { r.days = days; draw(); } // at least one day stays on
+          },
+        }, UI.weekdayName(d))))];
+      }
+      if (r.type === 'month') {
+        return [el('label', { class: 'pick' }, 'On day', el('select', { 'data-focus': 'month-day', onchange: (e) => { r.day = Number(e.target.value); draw(); } },
+          ...Array.from({ length: 31 }, (_, i) => el('option', { value: String(i + 1), selected: r.day === i + 1 }, String(i + 1))))),
+        r.day > 28 ? el('p', { class: 'note' }, 'Shorter months use their last day.') : null];
+      }
+      return [];
+    }
+    const draw = () => refill($('repeat-body'), [
+      ...[['day', 'Every day'], ['week', 'Every week'], ['month', 'Every month']].flatMap(([type, text]) => [
+        el('label', { class: 'choice' }, el('input', { type: 'radio', name: 'repeat', checked: r.type === type, 'data-focus': `type-${type}`, onchange: () => { r.type = type; draw(); } }), text),
+        ...(r.type === type ? options().filter(Boolean) : [])])]);
+
+    $('repeat-title').textContent = name ? `Repeat ${name}` : 'Repeat';
+    draw();
+    $('repeat-form').onsubmit = () => onSave(r.type === 'day' ? null : r);
+    $('repeat').showModal();
+  }
+  const renderNewRepeat = () => {
+    $('add-repeat').textContent = `Repeats: ${UI.repeatText(newRepeat)}`;
+  };
 
   // ---- calendar ----
   const WEEKDAYS = UI.weekOf(Store.dayKey()).map((day) => dateText(day, { weekday: 'short' })); // Sunday first
@@ -163,17 +208,17 @@
       $('cal-title').textContent = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
         .formatRange(Store.parseDay(days[0]), Store.parseDay(days[6]));
       $('next').disabled = days[6] >= Store.dayKey();
-      refill($('cal'), [weekdayRow(), el('div', { class: 'grid' }, ...days.map((day) => dayCell(day, colors, list)))]);
+      refill($('cal'), [UI.legend(days[0], days[6], colors), weekdayRow(), el('div', { class: 'grid' }, ...days.map((day) => dayCell(day, colors, list)))].filter(Boolean));
     } else if (view === 'month') {
       $('cal-title').textContent = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
       $('next').disabled = year * 12 + month >= now.getFullYear() * 12 + now.getMonth();
-      refill($('cal'), [weekdayRow(), monthGrid(year, month, colors, list)]);
+      refill($('cal'), [UI.legend(Store.dayKey(new Date(year, month, 1)), Store.dayKey(new Date(year, month + 1, 0)), colors), weekdayRow(), monthGrid(year, month, colors, list)].filter(Boolean));
     } else {
       $('cal-title').textContent = String(year);
       $('next').disabled = year >= now.getFullYear();
-      refill($('cal'), [el('div', { class: 'year' }, ...Array.from({ length: 12 }, (_, m) =>
+      refill($('cal'), [UI.legend(`${year}-01-01`, `${year}-12-31`, colors), el('div', { class: 'year' }, ...Array.from({ length: 12 }, (_, m) =>
         el('div', {}, el('h3', {}, new Date(year, m, 1).toLocaleDateString(undefined, { month: 'long' })),
-          monthGrid(year, m, colors, list, true))))]);
+          monthGrid(year, m, colors, list, true))))].filter(Boolean));
     }
   }
 
@@ -370,9 +415,16 @@
     const name = $('add-name').value.trim();
     if (!name) return;
     $('add-name').value = '';
-    Store.addHabit(name);
+    Store.addHabit(name, newRepeat);
+    newRepeat = null;
+    renderNewRepeat();
     $('habits').lastElementChild?.scrollIntoView({ block: 'nearest' });
   });
+  $('add-repeat').addEventListener('click', () => editRepeat($('add-name').value.trim(), newRepeat, (r) => {
+    newRepeat = r;
+    renderNewRepeat();
+  }));
+  $('repeat-cancel').addEventListener('click', () => $('repeat').close());
   $('edit').addEventListener('click', () => { editing = !editing; renderDay(); });
   $('theme').addEventListener('click', () => { UI.toggleTheme(); render(); });
   $('popout').addEventListener('click', popOut);
@@ -409,6 +461,7 @@
   });
 
   render();
+  renderNewRepeat();
   Store.sync();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

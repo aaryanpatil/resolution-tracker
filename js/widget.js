@@ -5,7 +5,8 @@
 
   function render(fresh) {
     const colors = Colors.map(UI.isDark());
-    const habits = Store.active();
+    const active = Store.active();
+    const habits = active.filter((h) => Store.isDone(today, h.id) || Store.isDue(h, today));
     const done = habits.filter((h) => Store.isDone(today, h.id)).length;
     $('title').textContent = dateText(today, { weekday: 'long', month: 'short', day: 'numeric' });
     $('count').textContent = habits.length ? (done === habits.length ? 'All done' : `${done} of ${habits.length}`) : '';
@@ -16,6 +17,8 @@
         'aria-label': `${dateText(day, { weekday: 'long' })}${day > today ? '' : `: ${j.done.length} of ${j.due.length} done`}` },
       j.node, el('span', { 'aria-hidden': 'true' }, dateText(day, { weekday: 'narrow' })));
     }));
+    const week = UI.weekOf(today), key = UI.legend(week[0], week[6], colors, { removedOnly: true });
+    $('key').replaceChildren(...(key ? [key] : []));
     refill($('habits'), habits.length
       ? habits.map((h) => habitButton(h, today, colors, {
         fresh, onToggle: (id) => {
@@ -25,7 +28,7 @@
           toggled = null;
         },
       }))
-      : [el('p', { class: 'empty' }, 'No habits yet. Add some in the full tracker.')]);
+      : [el('p', { class: 'empty' }, active.length ? 'Nothing due today.' : 'No habits yet. Add some in the full tracker.')]);
   }
   let toggled = null;
 

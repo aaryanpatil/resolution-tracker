@@ -4,7 +4,9 @@ A habit tracker that fills your calendar with colour. Every habit gets its own p
 
 ![A month of habits shown as coloured layers in each day](docs/screenshot.png)
 
-- Add, rename, drag to reorder and remove habits at any time. Past days keep their colours.
+- Add, rename, drag to reorder and remove habits at any time. Removed habits stay on past days in a deeper shade.
+- Repeat a habit every day, on chosen weekdays, or on a date each month.
+- A colour key above the calendar names every habit on show.
 - Tick off today, or click any past day to fill it in.
 - See a week, a month or the whole year.
 - Light and dark mode, and a choice of fonts.
@@ -21,6 +23,8 @@ Open `index.html` in a browser, or host your own copy on GitHub Pages:
 1. Fork this repository, or push it to one of your own.
 2. Go to **Settings > Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`.
 3. After a minute it is live at `https://<username>.github.io/<repository>/`.
+
+You only need a GitHub account to host your own copy or to sync between devices. Anyone can open a hosted page and use it straight away.
 
 Your habits are never stored in the repository. Everyone who opens the page has their own data, in their own browser.
 

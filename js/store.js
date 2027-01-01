@@ -3,7 +3,10 @@
 // Everything that can change carries a timestamp `t`, and merging keeps the
 // newer side item by item. Two devices can be edited offline and still combine.
 //
-//   habits:   { id: { name, order, created, archived, slot, deleted, t } }
+//   habits:   { id: { name, order, created, archived, repeat, deleted, t } }
+//             repeat is null for every day, or one of
+//             { type: 'week', days: [1, 3] }          0 is Sunday
+//             { type: 'month', day: 15 }
 //   log:      { "2027-01-01|id": t }   positive = done, negative = un-ticked
 //   palettes: { id: { name, colors: ["#aabbcc"], deleted, t } }
 //   prefs:    { palette, hue, t }
@@ -25,6 +28,17 @@
   const num = (x, fallback = 0) => (Number.isFinite(x) ? x : fallback);
   const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
+  function cleanRepeat(r) {
+    const whole = (x, min, max) => Number.isInteger(x) && x >= min && x <= max;
+    if (!isObject(r)) return null;
+    if (r.type === 'week' && Array.isArray(r.days)) {
+      const days = [...new Set(r.days.filter((d) => whole(d, 0, 6)))].sort();
+      return days.length && days.length < 7 ? { type: 'week', days } : null;
+    }
+    if (r.type === 'month' && whole(r.day, 1, 31)) return { type: 'month', day: r.day };
+    return null;
+  }
+
   // Accept only the shape we expect. Data can come from a file or from a gist.
   function normalise(raw) {
     if (!isObject(raw) || !isObject(raw.habits)) throw new Error('This is not a Resolution Tracker file.');
@@ -33,14 +47,12 @@
     for (const [id, h] of Object.entries(raw.habits)) {
       if (!ID.test(id) || !isObject(h)) continue;
       if (h.deleted) { out.habits[id] = { deleted: true, t: num(h.t) }; continue; }
-      const slot = Array.isArray(h.slot) && h.slot.length === 2 && h.slot.every(Number.isInteger)
-        && h.slot[0] >= 0 && h.slot[1] > h.slot[0] ? h.slot : null;
       out.habits[id] = {
         name: String(h.name || 'Untitled').slice(0, 60),
         order: num(h.order),
         created: DAY.test(h.created) ? h.created : '2000-01-01',
         archived: DAY.test(h.archived) ? h.archived : null,
-        slot, t: num(h.t),
+        repeat: cleanRepeat(h.repeat), t: num(h.t),
       };
     }
     for (const [key, t] of Object.entries(isObject(raw.log) ? raw.log : {})) {
@@ -141,15 +153,34 @@
   const active = () => allHabits().filter((h) => !h.archived);
   const archived = () => allHabits().filter((h) => h.archived);
 
-  // Habits that counted on a day: those that existed then, plus anything ticked.
-  const habitsOn = (day, list = allHabits()) => list.filter((h) =>
-    isDone(day, h.id) || (h.created <= day && (!h.archived || h.archived > day)));
+  // Does the habit's repeat rule fall on this day? Short months use their last day.
+  function isDue(h, day) {
+    const r = h.repeat;
+    if (!r) return true;
+    const [y, m, d] = day.split('-').map(Number);
+    if (r.type === 'week') return r.days.includes(new Date(y, m - 1, d).getDay());
+    return d === Math.min(r.day, new Date(y, m, 0).getDate());
+  }
 
-  function streak(id) {
-    let day = dayKey();
-    if (!isDone(day, id)) day = addDays(day, -1); // today is still open
+  // Habits that counted on a day: those that existed and were due, plus anything ticked.
+  const habitsOn = (day, list = allHabits()) => list.filter((h) =>
+    isDone(day, h.id) || (h.created <= day && (!h.archived || h.archived > day) && isDue(h, day)));
+
+  // Ids of every habit ticked at least once between two days, both included.
+  const doneBetween = (from, to) => new Set(Object.entries(state.log)
+    .filter(([key, t]) => t > 0 && key.slice(0, 10) >= from && key.slice(0, 10) <= to).map(([key]) => key.slice(11)));
+
+  // Due days ticked in a row. Days the habit was not due neither add to it nor break it.
+  function streak(h) {
+    const ticks = Object.keys(state.log).filter((key) => key.endsWith(`|${h.id}`) && state.log[key] > 0);
+    if (!ticks.length) return 0;
+    const first = ticks.reduce((a, b) => (a < b ? a : b)).slice(0, 10), today = dayKey();
     let n = 0;
-    while (isDone(day, id)) { n++; day = addDays(day, -1); }
+    for (let day = today; day >= first; day = addDays(day, -1)) {
+      if (!isDue(h, day)) continue;
+      if (isDone(day, h.id)) n++;
+      else if (day !== today) break; // today is still open
+    }
     return n;
   }
 
@@ -158,20 +189,17 @@
     const key = `${day}|${id}`, prev = s.log[key] || 0;
     s.log[key] = prev > 0 ? -stamp(prev) : stamp(prev);
   });
-  const addHabit = (name) => update((s) => {
+  const addHabit = (name, repeat = null) => update((s) => {
     const last = Math.max(-1, ...Object.values(s.habits).map((h) => h.order ?? -1));
-    s.habits[newId()] = { name: name.slice(0, 60), order: last + 1, created: dayKey(), archived: null, slot: null, t: stamp() };
+    s.habits[newId()] = { name: name.slice(0, 60), order: last + 1, created: dayKey(), archived: null, repeat: cleanRepeat(repeat), t: stamp() };
   });
   const editHabit = (id, patch, reason) => update((s) => {
     const h = s.habits[id];
     if (h && !h.deleted) Object.assign(h, patch, { t: stamp(h.t) });
   }, reason);
-  // Remember the colour slot, so past days keep the colour the habit had.
-  function archiveHabit(id) {
-    const list = active(), i = list.findIndex((h) => h.id === id);
-    if (i >= 0) editHabit(id, { archived: dayKey(), slot: [i, list.length] });
-  }
-  const restoreHabit = (id) => editHabit(id, { archived: null, slot: null });
+  const archiveHabit = (id) => editHabit(id, { archived: dayKey() });
+  const restoreHabit = (id) => editHabit(id, { archived: null });
+  const setRepeat = (id, repeat) => editHabit(id, { repeat: cleanRepeat(repeat) });
   const deleteHabit = (id) => update((s) => {
     s.habits[id] = { deleted: true, t: stamp(s.habits[id]?.t) };
     for (const key of Object.keys(s.log)) if (key.endsWith(`|${id}`)) delete s.log[key];
@@ -312,7 +340,7 @@
   window.Store = {
     get state() { return state; }, get status() { return status; },
     onChange: (fn) => listeners.add(fn),
-    dayKey, parseDay, addDays, isDone, active, archived, allHabits, habitsOn, streak,
+    dayKey, parseDay, addDays, isDone, active, archived, allHabits, habitsOn, isDue, doneBetween, streak, setRepeat,
     toggle, addHabit, editHabit, archiveHabit, restoreHabit, deleteHabit, reorder,
     setPrefs, savePalette, deletePalette, importText,
     exportText: () => JSON.stringify(load(), null, 2),

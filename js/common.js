@@ -66,6 +66,25 @@
     return { node, done, due, full: due.length > 0 && done.length === due.length };
   }
 
+  // Key to the colours: current habits, plus removed ones that show between two days.
+  function legend(from, to, colors, { removedOnly = false } = {}) {
+    const ticked = Store.doneBetween(from, to);
+    const list = [...(removedOnly ? [] : Store.active()), ...Store.archived().filter((h) => ticked.has(h.id))];
+    if (!list.length) return null;
+    return el('ul', { class: 'legend', 'aria-label': 'Colour key' }, ...list.map((h) => el('li', { vars: { '--c': colors[h.id].bg } },
+      el('span', { class: 'swatch', 'aria-hidden': 'true' }), h.archived ? `${h.name} (removed)` : h.name)));
+  }
+
+  const weekdayName = (d, weekday = 'short') => new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday }); // 1 Jan 2023 was a Sunday
+  const ordinal = (n) => `${n}${n > 10 && n < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
+  function repeatText(r) {
+    if (!r) return 'Every day';
+    if (r.type === 'month') return `Every month on the ${ordinal(r.day)}`;
+    const key = r.days.join('');
+    return key === '12345' ? 'Weekdays' : key === '06' ? 'Weekends'
+      : r.days.length === 1 ? `Every ${weekdayName(r.days[0], 'long')}` : r.days.map((d) => weekdayName(d)).join(', ');
+  }
+
   function habitButton(h, day, colors, { fresh, onToggle, note }) {
     const done = Store.isDone(day, h.id);
     return el('button', {
@@ -74,7 +93,7 @@
       onclick: () => onToggle(h.id),
     },
     el('span', { class: 'tick', 'aria-hidden': 'true' }),
-    el('span', { class: 'habit-name' }, h.name),
+    el('span', { class: 'habit-name' }, h.name, h.repeat ? el('span', { class: 'habit-repeat' }, repeatText(h.repeat)) : null),
     note ? el('span', { class: 'habit-note' }, note) : null);
   }
 
@@ -103,5 +122,5 @@
   }
   const toggleTheme = () => { localStorage.setItem(THEME_KEY, isDark() ? 'light' : 'dark'); applyTheme(); };
 
-  window.UI = { el, isDark, toggleTheme, onTheme, FONTS, font, setFont, dateText, weekOf, jar, habitButton, refill, onNewDay };
+  window.UI = { el, isDark, toggleTheme, onTheme, FONTS, font, setFont, dateText, weekOf, legend, weekdayName, repeatText, jar, habitButton, refill, onNewDay };
 })();

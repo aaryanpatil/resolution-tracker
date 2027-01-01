@@ -50,15 +50,16 @@
       <form id="add" class="add">
         <input id="add-name" type="text" maxlength="60" placeholder="Add a habit" aria-label="New habit name" autocomplete="off" enterkeyhint="done">
         <button type="submit" class="solid">Add</button>
+        <button type="button" class="quiet repeat" id="add-repeat"></button>
       </form>
     </section>
 
     <section class="calendar" aria-labelledby="cal-title">
       <div class="section-head">
         <div class="cal-nav">
-          <button type="button" class="quiet arrow" id="prev">&#8249;</button>
+          <button type="button" class="quiet arrow" id="prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
           <h2 id="cal-title" aria-live="polite"></h2>
-          <button type="button" class="quiet arrow" id="next">&#8250;</button>
+          <button type="button" class="quiet arrow" id="next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
         </div>
         <div class="cal-actions">
           <div class="segmented" role="group" aria-label="Calendar view">
@@ -81,6 +82,17 @@
       <button type="button" class="quiet" id="close-settings">Done</button>
     </div>
     <div id="settings-body"></div>
+  </dialog>
+
+  <dialog id="repeat" aria-labelledby="repeat-title">
+    <form method="dialog" id="repeat-form">
+      <h2 id="repeat-title"></h2>
+      <div id="repeat-body"></div>
+      <div class="row">
+        <button type="submit" class="solid">Save</button>
+        <button type="button" class="quiet" id="repeat-cancel">Cancel</button>
+      </div>
+    </form>
   </dialog>
 
   <script src="js/app.js"></script>

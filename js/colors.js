@@ -35,11 +35,20 @@
     return p && !p.deleted ? custom(i, p.colors) : spectrum(i, n, state.prefs.hue, dark);
   }
 
+  function forRemoved(j, n, state, dark) {
+    const p = state.palettes[state.prefs.palette];
+    if (p && !p.deleted) return custom(n + j, p.colors); // the next colours along
+    const h = (state.prefs.hue + 180 / Math.max(n, 1) + 137.5 * j) % 360; // between the current hues, spread out
+    return { bg: `oklch(${dark ? 0.6 : 0.66} 0.075 ${h.toFixed(1)})`, ink: DARK_INK };
+  }
+
   // Map of habit id -> { bg, ink } for every habit, archived ones included.
   function map(dark) {
     const out = {}, list = Store.active();
     list.forEach((h, i) => { out[h.id] = forSlot(i, list.length, Store.state, dark); });
-    Store.archived().forEach((h) => { out[h.id] = forSlot(...(h.slot || [0, 1]), Store.state, dark); });
+    // Removed habits get their own deeper shades, so they never look like a current one.
+    Store.archived().sort((a, b) => (a.archived + a.id < b.archived + b.id ? -1 : 1))
+      .forEach((h, j) => { out[h.id] = forRemoved(j, list.length, Store.state, dark); });
     return out;
   }
 
